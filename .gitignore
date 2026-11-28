@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Secrets: never commit API keys or tokens
+.env
+*.key
+
+# Large or restricted data: download it yourself, do not commit it
+data/icfd/
+*.parquet
+huggingface/
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

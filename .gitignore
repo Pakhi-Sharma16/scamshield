@@ -19,3 +19,6 @@ huggingface/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Trained models
+models/

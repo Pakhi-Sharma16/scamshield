@@ -1,7 +1,14 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+import os
 from .detector import analyze
+
+_ML = None
+if os.environ.get("SCAMSHIELD_MODEL"):            # e.g. set SCAMSHIELD_MODEL=models/icfd_tfidf.joblib
+    from .mlcheck import MLCheck
+    _ML = MLCheck(os.environ["SCAMSHIELD_MODEL"])
+_THRESHOLD = float(os.environ.get("SCAMSHIELD_THRESHOLD", "0.8"))
 
 app = FastAPI(title="ScamShield")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
@@ -19,4 +26,4 @@ def health():
 
 @app.post("/analyze")
 def analyze_endpoint(req: AnalyzeRequest):
-    return analyze(req.transcript)
+    return analyze(req.transcript, _ML, _THRESHOLD)

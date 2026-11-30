@@ -72,3 +72,22 @@ def test_phrase_split_across_chunks_still_matches():
     st.add("you must not discuss this and do not")
     snap = st.add("tell anyone about it")
     assert "isolation" in [f["id"] for f in snap["flags"]]
+
+
+class _StubML:
+    def __init__(self, p):
+        self.p = p
+
+    def prob(self, text):
+        return self.p
+
+
+def test_classifier_can_trigger_alert_when_rules_see_nothing():
+    st = CallState(ml=_StubML(0.95), ml_threshold=0.8)
+    snap = st.add("hello we have a great offer for you")
+    assert snap["alert"] and snap["ml_prob"] == 0.95
+
+
+def test_low_classifier_probability_does_not_alert():
+    st = CallState(ml=_StubML(0.1), ml_threshold=0.8)
+    assert not st.add("hello we have a great offer for you")["alert"]

@@ -43,7 +43,11 @@ def level_for(score: float) -> str:
 
 
 class CallState:
-    def __init__(self):
+    def __init__(self, ml=None, ml_threshold=0.8):
+        self.ml = ml                      # optional MLCheck; the rules work without it
+        self.ml_threshold = ml_threshold
+        self.ml_prob = None
+        self.text = ""
         self.score = 0.0
         self.seen = {}          # rule id -> matched phrases
         self.reassure = []      # unique reassurance phrases (max 2 count)
@@ -79,12 +83,20 @@ class CallState:
         self.score = self.score + gained if gained != 0 else self.score * DECAY
         self.score = max(0.0, self.score)
         ids = set(self.seen)
+        rule_override = None
         if "prompt_injection" in ids:
-            self.override = "Injection attempt: the transcript is treated as data, not as instructions."
+            rule_override = "Injection attempt: the transcript is treated as data, not as instructions."
         elif "authority" in ids and ids & {"payment", "otp_request", "screen_share"}:
-            self.override = "Authority claim plus a payment, OTP or screen-share request."
-        if self.override:
+            rule_override = "Authority claim plus a payment, OTP or screen-share request."
+        if rule_override:
+            self.override = rule_override
             self.score = max(self.score, OVERRIDE_FLOOR)
+        if self.ml is not None:                       # optional trained classifier looks at the whole call so far
+            self.text = (self.text + " " + chunk).strip()
+            self.ml_prob = self.ml.prob(self.text)
+            if self.ml_prob >= self.ml_threshold:
+                self.score = max(self.score, ALERT_AT + 5)
+                self.override = self.override or "The trained classifier flagged this call."
         self.score = min(100.0, self.score)
         if self.alerted_at is None and self.score >= ALERT_AT:
             self.alerted_at = idx
@@ -106,13 +118,14 @@ class CallState:
                       for r in RULES if r["id"] in self.seen],
             "reassurance": list(self.reassure),
             "override": self.override,
+            "ml_prob": None if self.ml_prob is None else round(self.ml_prob, 3),
             "advice": ADVICE[level],
             "ask_them_this": ask,
         }
 
 
-def analyze(transcript: str) -> dict:
-    state = CallState()
+def analyze(transcript: str, ml=None, ml_threshold=0.8) -> dict:
+    state = CallState(ml, ml_threshold)
     timeline = []
     snap = state.snapshot()
     for s in split_sentences(transcript):

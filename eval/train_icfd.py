@@ -1,7 +1,7 @@
 """Train the local text classifier on the ICFD-31k TRAIN split.
 Needs: pip install scikit-learn joblib pandas pyarrow
 Run:   python -m eval.train_icfd --dir "<folder>" --conversations 4000
-Data used: fraud calls from the train split + the DEV half of the normal calls (the EVAL half is never touched).
+Data used: fraud calls from the train split + a random 60% of the normal calls (the dev and eval parts are never touched).
 Each call contributes a few 'call so far' snapshots, labelled with the dataset's verdict at that moment."""
 import argparse
 import glob
@@ -10,6 +10,7 @@ import re
 import numpy as np
 import joblib
 import pyarrow.dataset as ds
+from eval.splits import in_pool
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 
@@ -31,7 +32,7 @@ def main():
     rng = random.Random(a.seed)
     fraud = sorted(last[(last["split"] == "train") & (last["final_verdict"] == "YES")]["conversation_uid"])
     pool = sorted(last[(last["split"] == "train") & last["case_type"].str.contains("Normal", na=False)]["conversation_uid"])
-    normal = pool[: len(pool) // 2]                       # dev half only
+    normal = [u for u in pool if in_pool(u, "train")]     # random 60% of normal calls; dev and eval parts are never used
     half = a.conversations // 2
     fraud = rng.sample(fraud, min(half, len(fraud)))
     normal = rng.sample(normal, min(half, len(normal)))

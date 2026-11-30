@@ -5,8 +5,8 @@ What the public splits really contain (checked with eval/inspect_icfd.py):
   - validation, test, cross_domain: fraud calls only (no normal calls)
   - train: all the normal calls (Clear Normal and Ambiguous but Ultimately Normal), plus fraud
 So this script takes FRAUD calls from the split you choose (to measure recall and speed) and
-NORMAL calls from the train split (to measure false alerts). The normal calls are cut into two halves
-by call id: a 'dev' half for tuning and an 'eval' half for the final report, so they never overlap.
+NORMAL calls from the train split (to measure false alerts). The normal calls are split at random (by hashing the call id, see eval/splits.py) into train / dev / eval parts:
+the classifier trains on 'train', you tune on 'dev', and only the final report uses 'eval'.
 
 Typical use:
   tuning : python -m eval.run_icfd --dir <folder> --split validation --limit 200 --normals 200 --normals-pool dev
@@ -23,6 +23,7 @@ import statistics
 from collections import defaultdict
 import pyarrow.dataset as ds
 from backend.app.detector import CallState, split_sentences
+from eval.splits import in_pool
 
 LABEL = re.compile(r"\b(Agent|Customer):\s*")
 
@@ -61,8 +62,7 @@ def main():
     normal_uids = []
     if a.normals:
         pool = sorted(last[(last["split"] == "train") & last["case_type"].str.contains("Normal", na=False)]["conversation_uid"])
-        half = len(pool) // 2
-        pool = pool[:half] if a.normals_pool == "dev" else pool[half:]
+        pool = [u for u in pool if in_pool(u, a.normals_pool)]
         normal_uids = random.Random(a.seed).sample(pool, min(a.normals, len(pool))) if pool else []
     ml = None
     if a.model:
@@ -95,7 +95,7 @@ def main():
     far = fp / len(neg) if neg else 0.0
     rl, rh = wilson(tp, len(pos)); fl, fh = wilson(fp, len(neg))
     print(f"\nMode: {'rules + trained classifier (threshold ' + str(a.threshold) + ')' if ml else 'rules only'}")
-    print(f"ICFD-31k | fraud from '{a.split}': {len(pos)} calls | normal from train ({a.normals_pool} half): {len(neg)} calls")
+    print(f"ICFD-31k | fraud from '{a.split}': {len(pos)} calls | normal from train split, '{a.normals_pool}' part: {len(neg)} calls")
     print(f"  Recall (fraud calls that raised an alert): {tp}/{len(pos)} = {rec:.2f} (95% CI {rl:.2f}-{rh:.2f})")
     if neg:
         print(f"  False alerts (normal calls that raised an alert): {fp}/{len(neg)} = {far:.2f} (95% CI {fl:.2f}-{fh:.2f})")

@@ -5,7 +5,8 @@ c = TestClient(app)
 
 
 def test_health():
-    assert c.get("/health").json() == {"status": "ok"}
+    j = c.get("/health").json()
+    assert j["status"] == "ok" and j["classifier"] is False
 
 
 def test_analyze_returns_verdict():

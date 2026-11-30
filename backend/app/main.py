@@ -21,7 +21,7 @@ class AnalyzeRequest(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "classifier": _ML is not None, "threshold": _THRESHOLD if _ML is not None else None}
 
 
 @app.post("/analyze")

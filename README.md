@@ -31,6 +31,23 @@ python -m eval.run_eval --noise                          # noise-robustness swee
 uvicorn backend.app.main:app --reload
 ```
 
+## Run the web app (two terminals)
+Terminal 1, backend (from the project folder, with `.venv` active):
+```
+$env:SCAMSHIELD_MODEL = "models/icfd_v3.joblib"     # optional: leave out to run rules only
+$env:SCAMSHIELD_THRESHOLD = "0.7"
+uvicorn backend.app.main:app --reload
+```
+Terminal 2, frontend (needs Node.js 18+ from nodejs.org):
+```
+cd frontend
+npm install
+npm run dev
+```
+Open http://localhost:5173 in Chrome or Edge. The top bar shows whether the classifier is on.
+Microphone mode uses Chrome's speech recognition; the demo calls are scripted simulations.
+
+
 ## Dataset fields (data/dataset_generated.jsonl)
 `id`, `source`, `split` (dev/test), `label` (scam, legit, legit_tricky), `language`, `category`, `difficulty`,
 `turns` (list of Caller/Victim lines), `transcript` (all speech joined, no speaker labels, because speech-to-text

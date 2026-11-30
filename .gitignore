@@ -22,3 +22,7 @@ Thumbs.db
 
 # Trained models
 models/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/

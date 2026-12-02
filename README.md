@@ -8,7 +8,8 @@ report and hash-chained log (Week 4).
 - `backend/app/normalize.py` : text clean-up, spelling and speech-error fixes (feature 2)
 - `backend/app/rules.py` : rule engine with weights and scam stages
 - `backend/app/detector.py` : streaming detector: stage tracker (1), stable risk meter (3), "ask them this" (4)
-- `backend/app/main.py` : FastAPI app with `/health` and `/analyze`
+- `backend/app/main.py` : FastAPI app: `/health`, `/analyze`, `/transcribe` (local speech-to-text), plus auth, contacts, alerts, log and reports under `/api`
+- `backend/app/speech.py` : local speech-to-text with faster-whisper (audio is processed in memory on this computer and never stored)
 - `data/dataset.jsonl` : 24 short seed transcripts (used to build the first rules)
 - `data/dataset_generated.jsonl` : 160 longer two-speaker calls (80 scam, 80 genuine), English and Hinglish
 - `data/dataset_generated_x10.jsonl` : 1,600-call version (same generator, `python data/generate_dataset.py 10`)
@@ -44,8 +45,11 @@ cd frontend
 npm install
 npm run dev
 ```
-Open http://localhost:5173 in Chrome or Edge. The top bar shows whether the classifier is on.
-Microphone mode uses Chrome's speech recognition; the demo calls are scripted simulations.
+Open http://localhost:5173. The top bar shows whether the classifier is on.
+Microphone mode: if `faster-whisper` is installed, the backend transcribes 5-second audio chunks with a local model
+(works in any browser; the first start downloads the model, so wait for it to finish loading). Otherwise it falls back to
+Chrome's built-in speech recognition. Set `SCAMSHIELD_WHISPER=small` for better Hindi (slower; default is `base`).
+The demo calls are scripted simulations.
 
 
 ## Dataset fields (data/dataset_generated.jsonl)

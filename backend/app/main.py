@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import speech, store
+from . import speech, store, telegram
 from .detector import analyze
 from .normalize import _fix_fuzzy
 
@@ -32,6 +32,7 @@ def _warm_up_speech():
     """Start loading the local speech model in the background (the first run downloads it)."""
     if speech.available():
         threading.Thread(target=speech.load, daemon=True).start()
+    telegram.start_poller(store.bind_telegram, store.unlink_telegram)
 
 
 @app.exception_handler(store.StoreError)
@@ -39,10 +40,21 @@ async def _store_error(_req, exc: store.StoreError):
     return JSONResponse(status_code=exc.status, content={"detail": exc.message})
 
 
+def client_ip(request: Request) -> str:
+    """The address rate limits are counted against.
+    Behind a hosting proxy (Render, Railway, Vercel) every request appears to come from the proxy, so set
+    SCAMSHIELD_TRUST_PROXY=1 there. The LAST X-Forwarded-For entry is the one the proxy itself added;
+    earlier entries can be forged by the client, so they are ignored."""
+    if os.environ.get("SCAMSHIELD_TRUST_PROXY") == "1":
+        fwd = request.headers.get("x-forwarded-for")
+        if fwd:
+            return fwd.split(",")[-1].strip()
+    return request.client.host if request.client else "?"
+
+
 def limit(group: str, n: int):
     def dep(request: Request):
-        ip = request.client.host if request.client else "?"
-        if not store.RATE.allow(f"{group}:{ip}", n):
+        if not store.RATE.allow(f"{group}:{client_ip(request)}", n):
             raise HTTPException(429, "Too many requests. Please wait a minute and try again.")
     return dep
 
@@ -74,7 +86,7 @@ def cleaned_pairs(text: str) -> list:
 @app.get("/health")
 def health():
     return {"status": "ok", "classifier": _ML is not None, "threshold": _THRESHOLD if _ML is not None else None,
-            "speech": speech.status()}
+            "speech": speech.status(), "telegram": telegram.enabled(), "telegram_missing": telegram.missing()}
 
 
 @app.post("/analyze", dependencies=[Depends(limit("analyze", 120))])
@@ -135,7 +147,11 @@ class ContactIn(BaseModel):
 
 @app.get("/api/contacts", dependencies=[Depends(limit("api", 60))])
 def contacts(uid: int = Depends(current_user)):
-    return store.list_contacts(uid)
+    rows = store.list_contacts(uid)
+    for r in rows:
+        code = r.pop("tg_code", None)
+        r["tg_link"] = telegram.link_for(code) if code and telegram.enabled() else None
+    return rows
 
 
 @app.post("/api/contacts", dependencies=[Depends(limit("api", 60))])
@@ -165,7 +181,17 @@ class AlertIn(BaseModel):
 @app.post("/api/alerts", dependencies=[Depends(limit("api", 60))])
 def make_alert(body: AlertIn, uid: int = Depends(current_user)):
     labels = [l[:80] for l in body.labels]
-    return store.make_alert(uid, body.contact_id, body.level, body.score, body.stage, labels)
+    r = store.make_alert(uid, body.contact_id, body.level, body.score, body.stage, labels)
+    chat, who, cid = r.pop("_chat"), r.pop("_who"), r.pop("_cid")
+    r["sent"], r["limited"] = False, False
+    if chat and telegram.enabled():
+        if store.RATE.allow(f"tg:{cid}", 3, 600):          # at most 3 Telegram messages per contact per 10 minutes
+            base = os.environ.get("SCAMSHIELD_PUBLIC_URL", "").rstrip("/")
+            url = f"{base}/#/alert/{r['token']}" if base else ""
+            r["sent"] = telegram.send(chat, telegram.alert_text(who, body.level, body.score, body.stage, labels, url))
+        else:
+            r["limited"] = True
+    return r
 
 
 @app.get("/api/alerts/{token}", dependencies=[Depends(limit("consent", 20))])

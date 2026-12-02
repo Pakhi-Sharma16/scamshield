@@ -18,6 +18,8 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from . import guard
+
 try:  # optional, preferred
     from argon2 import PasswordHasher
     from argon2.exceptions import InvalidHashError, VerifyMismatchError
@@ -161,6 +163,10 @@ def _db() -> sqlite3.Connection:
     c = sqlite3.connect(os.environ.get("SCAMSHIELD_DB", str(DATA_DIR / "scamshield.db")), timeout=10)
     c.row_factory = sqlite3.Row
     c.executescript(_SCHEMA)
+    cols = {r[1] for r in c.execute("PRAGMA table_info(contacts)")}   # add Telegram columns to older databases
+    for col in ("tg_chat", "tg_hash"):
+        if col not in cols:
+            c.execute(f"ALTER TABLE contacts ADD COLUMN {col} TEXT")
     return c
 
 
@@ -169,8 +175,10 @@ def register(email: str, password: str) -> dict:
     email = email.strip().lower()
     if not EMAIL_RE.match(email):
         raise StoreError(422, "Please enter a valid email address.")
-    if not 8 <= len(password) <= 128:
-        raise StoreError(422, "Password must be 8 to 128 characters.")
+    try:
+        guard.check_password(password)
+    except ValueError as e:
+        raise StoreError(422, str(e))
     with _LOCK, _db() as c:
         try:
             cur = c.execute("INSERT INTO users(email,pw,created) VALUES(?,?,?)", (email, hash_password(password), time.time()))
@@ -182,11 +190,16 @@ def register(email: str, password: str) -> dict:
 
 def login(email: str, password: str) -> dict:
     email = email.strip().lower()
+    wait = guard.locked_for(email)
+    if wait:
+        raise StoreError(429, f"Too many failed attempts. Try again in {wait // 60 + 1} minutes.")
     with _db() as c:
         row = c.execute("SELECT id,pw FROM users WHERE email=?", (email,)).fetchone()
     ok = verify_password(password, row["pw"] if row else _DUMMY)
     if not row or not ok:
+        guard.record_failure(email)
         raise StoreError(401, "Incorrect email or password.")
+    guard.record_success(email)
     return {"email": email, "token": make_jwt(row["id"])}
 
 
@@ -199,8 +212,9 @@ def list_contacts(uid: int) -> list:
     with _db() as c:
         rows = c.execute("SELECT * FROM contacts WHERE user_id=? ORDER BY id", (uid,)).fetchall()
     return [{"id": r["id"], "name": r["name"], "phone": decrypt(r["phone"], f"phone:{uid}"),
-             "consented": bool(r["consented"]),
-             "consent_token": None if r["consented"] else _consent_link(r["id"])} for r in rows]
+             "consented": bool(r["consented"]), "telegram": bool(r["tg_chat"]),
+             "consent_token": None if r["consented"] else _consent_link(r["id"]),
+             "tg_code": None if r["consented"] else tg_code(r["id"])} for r in rows]
 
 
 def add_contact(uid: int, name: str, phone: str) -> dict:
@@ -233,17 +247,79 @@ def give_consent(token: str) -> dict:
     return {"ok": True}
 
 
+# ---------------------------------------------------------------- Telegram opt-in (one-time, expiring code)
+_DIG = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+
+def _b36(n: int) -> str:
+    out = ""
+    while n:
+        n, r = divmod(n, 36)
+        out = _DIG[r] + out
+    return out or "0"
+
+
+def _tg_mac(cid: int, exp: int) -> str:
+    return _b64(hmac.new(_K_LINK, f"tg.{cid}.{exp}".encode(), hashlib.sha256).digest())[:20]
+
+
+def tg_code(cid: int) -> str:
+    """Code placed in the t.me/<bot>?start=<code> link. Telegram allows only A-Z a-z 0-9 _ - (64 characters)."""
+    exp = int(time.time() // 3600) + CONSENT_SECONDS // 3600
+    return f"{cid}-{_b36(exp)}-{_tg_mac(cid, exp)}"
+
+
+def _tg_parse(code: str):
+    try:
+        cid_s, exp_s, mac = code.split("-", 2)
+        cid, exp = int(cid_s), int(exp_s, 36)
+        if not hmac.compare_digest(mac, _tg_mac(cid, exp)) or exp <= time.time() // 3600:
+            return None
+        return cid
+    except Exception:
+        return None
+
+
+def _chat_hash(chat_id: str) -> str:
+    return hmac.new(_K_LINK, f"chat.{chat_id}".encode(), hashlib.sha256).hexdigest()
+
+
+def bind_telegram(code: str, chat_id: str):
+    """Called when someone taps Start on the bot link. Returns the account owner's display name, or None.
+    The first chat to use a code wins, so a leaked or replayed link cannot be used to take over a contact."""
+    cid = _tg_parse(code)
+    if cid is None:
+        return None
+    with _LOCK, _db() as c:
+        row = c.execute("SELECT c.user_id,c.tg_chat,u.email FROM contacts c JOIN users u ON u.id=c.user_id WHERE c.id=?", (cid,)).fetchone()
+        if not row or row["tg_chat"]:
+            return None
+        cur = c.execute("UPDATE contacts SET tg_chat=?, tg_hash=?, consented=1 WHERE id=? AND tg_chat IS NULL",
+                        (encrypt(str(chat_id), f"tg:{row['user_id']}"), _chat_hash(str(chat_id)), cid))
+        return row["email"].split("@")[0] if cur.rowcount else None
+
+
+def unlink_telegram(chat_id: str) -> bool:
+    """The contact sent /stop: withdraw consent and forget the chat."""
+    with _LOCK, _db() as c:
+        cur = c.execute("UPDATE contacts SET consented=0, tg_chat=NULL, tg_hash=NULL WHERE tg_hash=?", (_chat_hash(str(chat_id)),))
+        return cur.rowcount > 0
+
+
 # ---------------------------------------------------------------- family alerts (signed, expiring, no transcript)
 def make_alert(uid: int, contact_id: int, level: str, score: int, stage, labels: list) -> dict:
     with _db() as c:
-        row = c.execute("SELECT name,consented FROM contacts WHERE id=? AND user_id=?", (contact_id, uid)).fetchone()
+        row = c.execute("SELECT c.name,c.consented,c.tg_chat,u.email FROM contacts c JOIN users u ON u.id=c.user_id "
+                        "WHERE c.id=? AND c.user_id=?", (contact_id, uid)).fetchone()
     if not row:
         raise StoreError(404, "Contact not found.")
     if not row["consented"]:
         raise StoreError(403, "This contact has not opted in yet.")
     token = sign_link("alert", {"level": level, "score": score, "stage": stage, "labels": labels[:12]}, ALERT_SECONDS)
     append_log(uid, "family_alert_sent", "")
-    return {"contact": row["name"], "token": token}
+    chat = decrypt(row["tg_chat"], f"tg:{uid}") if row["tg_chat"] else None
+    # Keys starting with "_" are for the server only; main.py removes them before replying.
+    return {"contact": row["name"], "token": token, "_chat": chat, "_who": row["email"].split("@")[0], "_cid": contact_id}
 
 
 def read_alert(token: str) -> dict:

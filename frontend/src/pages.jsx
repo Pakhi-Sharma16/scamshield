@@ -197,9 +197,7 @@ export function Report({ L, lang, user, call }) {
               <div className="row"><button className="btn" onClick={verify}>{L("Verify chain", "चेन जांचें")}</button>
                 {verdict && <span className={verdict.ok ? "okt" : "badt"}>{verdict.ok ? L(`Chain verified (${verdict.blocks} blocks)`, `चेन सही है (${verdict.blocks} ब्लॉक)`) : L(`Chain broken at record ${verdict.broken_at}`, `रिकॉर्ड ${verdict.broken_at} पर चेन टूटी`)}</span>}</div>
               <p className="note">{L("Each record stores the hash of the one before it. Editing an old record breaks the chain.", "हर रिकॉर्ड पिछले रिकॉर्ड का हैश रखता है। पुराना रिकॉर्ड बदलने पर चेन टूट जाती है।")}</p>
-              <div className="row"><button className="btn primary" onClick={save}>{L("Save encrypted report", "एन्क्रिप्टेड रिपोर्ट सेव करें")}</button></div>
-              {msg && <p className="note">{msg}</p>}
-              {saved.length > 0 && <p className="note">{L("Saved reports", "सेव की गई रिपोर्ट")}: {saved.length}</p>}</>}
+              {msg && <p className="note">{msg}</p>}</>}
           </Card>
         </div>
       </div>

@@ -2,6 +2,12 @@ import React, { useEffect, useState } from "react";
 import { loadUser, saveUser } from "./api.js";
 import { useCall } from "./engine.js";
 import { Analyze, Live, Report, How, Family, SignIn, AlertView, Consent } from "./pages.jsx";
+import Learn from "./Learn.jsx";                
+import Home from "./Home.jsx";                  
+import { SsNav, SsFooter } from "./Chrome.jsx"; 
+import "./home.css";                            
+import "./pages-theme.css";                    
+const USE_NEW_HOME = true;                   
 
 // Routes live in the URL hash: #/  #/live  #/report  #/how  #/family  #/signin  #/alert/<token>  #/consent/<token>
 function parseHash() {
@@ -63,11 +69,15 @@ export default function App() {
   else if (page === "how") view = <How L={L} />;
   else if (page === "family") view = <Family L={L} user={user} />;
   else if (page === "signin") view = <SignIn L={L} onUser={setUser} />;
+  else if (USE_NEW_HOME && page === "learn") view = <Learn L={L} />;                                               // NEW: Learn page
+  else if (USE_NEW_HOME && page === "check") view = <Analyze L={L} lang={lang} user={user} call={call} />;   // NEW: old Analyze page lives at #/check
+  else if (USE_NEW_HOME && page === "") view = <Home L={L} lang={lang} call={call} />;                        // NEW: home page
   else view = <Analyze L={L} lang={lang} user={user} call={call} />;
 
   return (
     <div className="app">
-      <header className="nav">
+      {USE_NEW_HOME && !isPublic && <SsNav L={L} active={page} user={user} onToggleLang={toggleLang} onSignOut={signOut} />}
+      {!USE_NEW_HOME && <header className="nav">
         <div className="wrap">
           <a className="brand" href="#/"><Logo />ScamShield</a>
           {!isPublic && (
@@ -84,7 +94,7 @@ export default function App() {
             </div>
           )}
         </div>
-      </header>
+      </header>}
       {offline && !isPublic && (
         <div className="wrap"><div className="err offline">
           <b>{L("The detector is not running. ", "डिटेक्टर चालू नहीं है। ")}</b>
@@ -92,6 +102,7 @@ export default function App() {
         </div></div>
       )}
       <main>{view}</main>
+      {USE_NEW_HOME && !isPublic && <SsFooter L={L} />}
     </div>
   );
 }

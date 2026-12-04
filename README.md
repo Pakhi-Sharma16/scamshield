@@ -1,7 +1,7 @@
-# ScamShield
+# Callware
 
 **Real-time scam call detection for India, in English, Hindi and Hinglish.**
-ScamShield listens to a call on speaker, scores every sentence for scam patterns, and warns the user *while the call is still live*, ideally before anyone asks for money. It can also alert trusted family members on Telegram.
+Callware listens to a call on speaker, scores every sentence for scam patterns, and warns the user *while the call is still live*, ideally before anyone asks for money. It can also alert trusted family members on Telegram.
 
 ## 1. The need
 
@@ -11,7 +11,7 @@ Phone scams such as "digital arrest", fake KYC updates, parcel and customs threa
 - **They exploit fear and secrecy.** Victims are told they are under arrest, must stay on a video call, and must tell nobody. Isolation is what makes the final payment possible.
 - **Help usually arrives too late.** Reporting to the helpline happens after the money has moved.
 
-Existing tools mostly block known bad numbers or warn after the fact. ScamShield works on **what is being said** and raises the alarm at the fear or secrecy stage, before the payment demand.
+Existing tools mostly block known bad numbers or warn after the fact. Callware works on **what is being said** and raises the alarm at the fear or secrecy stage, before the payment demand.
 
 ---
 
@@ -19,7 +19,7 @@ Existing tools mostly block known bad numbers or warn after the fact. ScamShield
 
 ### The scam script (theory)
 
-Most of these frauds follow the same five stages. ScamShield tracks all of them:
+Most of these frauds follow the same five stages. Callware tracks all of them:
 
 | Stage | What the caller does | Example |
 |---|---|---|
@@ -165,8 +165,8 @@ python -m venv .venv
 .venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 
-$env:SCAMSHIELD_MODEL = "models/icfd_v3.joblib"   # optional: leave out to run on rules only
-$env:SCAMSHIELD_THRESHOLD = "0.7"
+$env:Callware_MODEL = "models/icfd_v3.joblib"   # optional: leave out to run on rules only
+$env:Callware_THRESHOLD = "0.7"
 uvicorn backend.app.main:app --reload
 ```
 
@@ -184,20 +184,20 @@ You can put these in a `.env` file in the project folder (lines of `NAME=value`,
 
 | Setting | Meaning |
 |---|---|
-| `SCAMSHIELD_MODEL` | Path to the classifier file. Leave out for rules only |
-| `SCAMSHIELD_THRESHOLD` | Classifier probability needed to alert (default 0.8; 0.7 used for the results above) |
-| `SCAMSHIELD_WHISPER` | `base` (default, fast) or `small` (better Hindi, slower) |
-| `SCAMSHIELD_TELEGRAM_TOKEN` | Bot token from @BotFather |
-| `SCAMSHIELD_BOT_USERNAME` | The bot's username |
-| `SCAMSHIELD_SECRET` | Master secret for encryption and signing (generated into `backend/.data` if not set) |
-| `SCAMSHIELD_DATA`, `SCAMSHIELD_DB` | Where data and the database are kept |
-| `SCAMSHIELD_PUBLIC_URL` | Public base URL used in alert links |
-| `SCAMSHIELD_TRUST_PROXY` | Set to `1` only behind a trusted reverse proxy |
+| `Callware_MODEL` | Path to the classifier file. Leave out for rules only |
+| `Callware_THRESHOLD` | Classifier probability needed to alert (default 0.8; 0.7 used for the results above) |
+| `Callware_WHISPER` | `base` (default, fast) or `small` (better Hindi, slower) |
+| `Callware_TELEGRAM_TOKEN` | Bot token from @BotFather |
+| `Callware_BOT_USERNAME` | The bot's username |
+| `Callware_SECRET` | Master secret for encryption and signing (generated into `backend/.data` if not set) |
+| `Callware_DATA`, `Callware_DB` | Where data and the database are kept |
+| `Callware_PUBLIC_URL` | Public base URL used in alert links |
+| `Callware_TRUST_PROXY` | Set to `1` only behind a trusted reverse proxy |
 
 ### Turning on Telegram
 
 1. In Telegram, open **@BotFather**, send `/newbot`, and copy the token.
-2. Add `SCAMSHIELD_TELEGRAM_TOKEN` and `SCAMSHIELD_BOT_USERNAME` to `.env`.
+2. Add `Callware_TELEGRAM_TOKEN` and `Callware_BOT_USERNAME` to `.env`.
 3. Start the backend and open `http://localhost:8000/health`. It should show `"telegram": true`.
 4. In Family contacts, add a contact and copy the opt-in link. The contact opens it on their phone and taps **Start**. The status changes to "Opted in".
 
